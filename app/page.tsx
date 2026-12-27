@@ -13,7 +13,8 @@ import { parseList, validateList } from "./batch";
 import { packingTasks, tokenPattern, type Item, type Tag, type Details, type Action } from "./trip";
 import { BulkForm, PairSettings, PersonChoice, roleName } from "./Pair";
 import { useTrip } from "./useTrip";
-import { mainURL, pagesReady, pagesURL } from "./links";
+import { invitationKey, inviteURL, mainURL, pagesReady, pagesURL } from "./links";
+import { Entry } from "./Entry";
 import { usePreference } from "./usePreference";
 import { cue } from "./effects";
 import { Appearance, useGlassLight } from "./Light";
@@ -39,7 +40,6 @@ const everyone:Tag={id:"all",name:"全部成员",color:0};
 const allCats:Tag={id:"all",name:"全部物品",color:0};
 
 export default function Home(){
-  useGlassLight();
   const [notice,setNotice]=useState<Notice>();
   const timer=useRef(0);
   const notify=useCallback((message:string,undo?:()=>void)=>{
@@ -47,7 +47,8 @@ export default function Home(){
     setNotice({message,undo});
     timer.current=window.setTimeout(()=>setNotice(undefined),undo?6500:3300);
   },[]);
-  const {trip,link,status,send,incoming}=useTrip(notify);
+  const {trip,link,status,send,incoming,entry:entryState}=useTrip(notify);
+  useGlassLight(entryState==="ready");
   const {members,items,categories,title,start,end}=trip;
   const [identity,setIdentity]=usePreference("packtrip-view-"+(link?new URL(link).hash:""),"");
   const self=identity==="1"?1:0;
@@ -63,7 +64,7 @@ export default function Home(){
   const [copied,setCopied]=useState(false);
   const [shareTarget,setShareTarget]=useState(pagesReady?"pages":"site");
   const [joinLink,setJoinLink]=useState("");
-  const shareLink=link?(shareTarget==="pages"?pagesURL:mainURL)+new URL(link).hash:"";
+  const shareLink=link?inviteURL(shareTarget==="pages"?pagesURL:mainURL,new URL(link).hash):"";
   const [soundValue,setSound]=usePreference("packtrip-sound","no");
   const sound=soundValue==="yes";
   const [item,setItem]=useState<Item>(emptyItem);
@@ -227,7 +228,7 @@ export default function Home(){
   }
   function join(e:FormEvent){
     e.preventDefault();
-    const key=joinLink.trim().split("#").pop()?.trim()??"";
+    const key=invitationKey(joinLink);
     if(!tokenPattern.test(key))return setError("请粘贴包含 # 和后面整串字符的清单链接");
     if(status!=="已同步")return setError("请等当前修改同步完成后再切换清单");
     if(location.hash==="#"+key){close();notify("你已在这份清单中");return}
@@ -241,6 +242,7 @@ export default function Home(){
   const addButton=<button className="primary add" onClick={()=>openItem()}><Plus size={19}/><span>添加物品</span></button>;
   const statusIcon=status==="已同步"?<CloudCheck size={18}/>:status==="等待重连"?<CloudOff size={18}/>:<LoaderCircle className="spin" size={17}/>;
   const openShare=()=>open("share");
+  if(entryState!=="ready")return <Entry state={entryState}/>;
   return <>
     <div className="ambient" aria-hidden="true"/>
     <header><div className="wrap top">
@@ -429,14 +431,14 @@ export default function Home(){
       }}/>{errorText}
     </Modal>}
     {panel==="share"&&<Modal title="共享清单" close={close}>
-      <div className="share-trip"><Link2/><div><strong>{title}</strong><p>拿到完整链接的人都能查看和修改这份清单及预约。请只发给同行的朋友。</p></div></div>
+      <div className="share-trip"><Link2/><div><strong>{title}</strong><p>请发完整链接，保留 # 后的邀请码。拿到链接的人都能编辑这份清单和预约，请只发给同行的朋友。</p></div></div>
       {pagesReady&&<div className="share-target" role="group" aria-label="选择分享入口">
         <button aria-pressed={shareTarget==="pages"} onClick={()=>{setShareTarget("pages");setCopied(false)}}>GitHub Pages</button>
         <button aria-pressed={shareTarget==="site"} onClick={()=>{setShareTarget("site");setCopied(false)}}>原网站</button>
       </div>}
       <label>清单链接<input ref={linkInput} className="share-link" readOnly value={shareLink} onClick={e=>e.currentTarget.select()}/></label>
       {errorText}
-      <button disabled={!shareLink} className="primary wide" onClick={copy}>{copied?<Check/>:<Copy/>}{copied?"链接已复制":"复制清单链接"}</button>
+      <button disabled={!shareLink||status!=="已同步"} className="primary wide" onClick={copy}>{copied?<Check/>:<Copy/>}{status!=="已同步"?"等待同步完成":copied?"链接已复制":"复制清单链接"}</button>
       <details className="join-list"><summary>已有邀请链接？打开另一份清单</summary>
         <form onSubmit={join}><input type="text" autoComplete="off" spellCheck={false} placeholder="在这里粘贴完整清单链接" aria-label="收到的清单链接" value={joinLink} onChange={e=>{setJoinLink(e.target.value);setError("")}}/><button type="submit" className="secondary">打开</button></form>
       </details>

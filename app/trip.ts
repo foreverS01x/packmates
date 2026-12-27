@@ -11,6 +11,7 @@ export type Details = { title: string; start: string; end: string };
 export type Trip = Details & { members: Tag[]; categories: Tag[]; items: Item[]; bookings: Booking[] };
 export type Snapshot = { revision: number; trip: Trip };
 export type Action =
+  | { type:"begin"; details:Details }
   | { type: "details"; patch: Partial<Details> }
   | { type: "create"; item: Item }
   | { type:"pack"; id:string; carrier:string; done:boolean }
@@ -78,6 +79,10 @@ function checkBooking(t:Trip,b:Booking){
 }
 export function change(t: Trip, a: Action): Trip {
   switch (a.type) {
+    case "begin": {
+      if(a.details.end<a.details.start)throw Error("结束日期不能早于出发日期");
+      return {...sample,...a.details,items:[],bookings:[]};
+    }
     case "book": {
       if(t.bookings.some(b=>b.id===a.booking.id))return t;
       if(t.bookings.length>=bookingLimit)throw Error("最多可以记录 "+bookingLimit+" 个预约");

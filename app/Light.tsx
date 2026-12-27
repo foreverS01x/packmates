@@ -64,8 +64,9 @@ export function Appearance({sound}:{sound:boolean}) {
 
 // The glint follows mouse position only on the glass controls. Touch and
 // reduced-motion users get the static edge and the normal pressed state.
-export function useGlassLight(){
+export function useGlassLight(ready:boolean){
   useEffect(()=>{
+    if(!ready)return;
     const overview=document.querySelector(".overview");
     const dock=new IntersectionObserver(([entry])=>{
       document.querySelector(".sticky")?.classList.toggle("docked",!entry.isIntersecting && entry.boundingClientRect.bottom<=0);
@@ -95,5 +96,5 @@ export function useGlassLight(){
     }
     window.addEventListener("pointermove",move,{passive:true});
     return ()=>{dock.disconnect();window.removeEventListener("pointermove",move);cancelAnimationFrame(frame)};
-  },[]);
+  },[ready]);
 }

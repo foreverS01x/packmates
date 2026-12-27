@@ -1,11 +1,14 @@
 import {useEffect,useRef,useState} from "react";
 import {change, sample, tokenPattern, type Action, type Snapshot, type Trip} from "./trip";
-import { tripApi } from "./links";
+import { invitationKey, tripApi } from "./links";
+
+export type EntryState="loading"|"welcome"|"incomplete"|"notFound"|"offline"|"ready";
 
 export function useTrip(notify:(s:string)=>void){
   const [trip,setTrip]=useState<Trip>(sample);
   const [link,setLink]=useState("");
   const [incoming,setIncoming]=useState(false);
+  const [entry,setEntry]=useState<EntryState>("loading");
   const [status,setStatus]=useState("连接中");
   const send=useRef<(a: Action)=>boolean>(()=>false);
 
@@ -13,18 +16,19 @@ export function useTrip(notify:(s:string)=>void){
     let active=true, reading=false, writing=false, retry=0;
     let current:Snapshot={revision:-1,trip:sample};
     const queue:Action[]=[];
-    let key=window.location.hash.slice(1);
-    let freshLink=tokenPattern.test(key);
-    try{if(localStorage.getItem("packtrip-recent")===key)freshLink=false}catch{}
-    if(!key) try{key=localStorage.getItem("packtrip-recent")||""}catch{}
+    const params=new URLSearchParams(location.search);
+    const isInvitation=params.has("join")||!!location.hash;
+    let previous="";
+    try{previous=localStorage.getItem("packtrip-recent")||""}catch{}
+    const key=isInvitation?invitationKey(location.hash):previous;
+    const freshLink=isInvitation&&key!==previous;
     if(!tokenPattern.test(key)){
-      if(location.hash) notify("邀请链接不完整，已打开新清单");
-      key=crypto.randomUUID();
+      const navigate=()=>location.reload();
+      window.addEventListener("hashchange",navigate);
+      queueMicrotask(()=>{if(active)setEntry(isInvitation?"incomplete":"welcome")});
+      return ()=>{active=false;window.removeEventListener("hashchange",navigate)};
     }
-    history.replaceState(null,"","#"+key);
-    try{localStorage.setItem("packtrip-recent",key)}catch{}
-    const roomLink=location.href;
-    queueMicrotask(()=>{if(active)setLink(roomLink)});
+    let missing=false;
     const headers={"X-Trip-Key":key};
     function render(){
       let draft=current.trip;
@@ -39,7 +43,7 @@ export function useTrip(notify:(s:string)=>void){
       render();
     }
     async function read(){
-      if(!active||reading||writing||document.hidden) return;
+      if(!active||missing||reading||writing||document.hidden) return;
       if(queue.length) return void write();
       reading=true;
       try{
@@ -48,11 +52,29 @@ export function useTrip(notify:(s:string)=>void){
         const latest=res.status===204?null:await res.json() as Snapshot;
         if(!active) return;
         if(latest){
-          if(current.revision<0&&freshLink&&latest.revision>0)setIncoming(true);
+          if(latest.revision===0){
+            if(current.revision>=0)throw Error();
+            missing=true;
+            setEntry(isInvitation?"notFound":"welcome");
+            return;
+          }
+          if(!latest.trip||!Number.isInteger(latest.revision))throw Error();
+          if(current.revision<0){
+            history.replaceState(null,"",location.pathname+(isInvitation?"?join=1":"")+"#"+key);
+            try{localStorage.setItem("packtrip-recent",key)}catch{}
+            setLink(location.href);
+            setEntry("ready");
+            setIncoming(freshLink);
+          }
           accept(latest);
         }
         if(!queue.length) setStatus("已同步");
-      }catch{if(active&&!writing)setStatus("等待重连")}
+      }catch{
+        if(active&&!writing){
+          if(current.revision<0)setEntry("offline");
+          setStatus("等待重连");
+        }
+      }
       finally{reading=false}
     }
     async function write(){
@@ -79,6 +101,7 @@ export function useTrip(notify:(s:string)=>void){
       }finally{writing=false}
     }
     send.current=(cmd)=>{
+      if(current.revision<0)return false;
       try{change(render(),cmd)}catch(e){notify((e as Error).message);return false}
       queue.push(cmd);
       render();
@@ -106,6 +129,6 @@ export function useTrip(notify:(s:string)=>void){
       document.removeEventListener("visibilitychange",read);
     };
   },[notify]);
-  return {trip,link,status,incoming,send:(cmd:Action)=>send.current(cmd)};
+  return {trip,link,status,incoming,entry,send:(cmd:Action)=>send.current(cmd)};
 }
 
