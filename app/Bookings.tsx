@@ -1,3 +1,4 @@
+import { uniqueId } from "./transport";
 import { useState, type FormEvent, type CSSProperties } from "react";
 import { CalendarClock, Check, ChevronDown, Clock3, ExternalLink, MapPin, Pencil, Phone, Plus, Trash2 } from "lucide-react";
 import { Avatar } from "./art";
@@ -47,7 +48,7 @@ export function Bookings({bookings,people,send,notify,play}:Props){
     if(!next.name)return setError("请输入店铺或活动名称");
     if(!draft.id&&bookings.length>=bookingLimit)return setError("每份清单最多记录 "+bookingLimit+" 个预约");
     const patch=Object.fromEntries(fields.filter(k=>next[k]!==before[k]).map(k=>[k,next[k]]));
-    const action:Action=draft.id?{type:"changeBooking",id:draft.id,patch}:{type:"book",booking:{...next,id:crypto.randomUUID()}};
+    const action:Action=draft.id?{type:"changeBooking",id:draft.id,patch}:{type:"book",booking:{...next,id:uniqueId()}};
     if(!send(action))return setError("预约记录已变更，请重新打开");
     if(filter&&next.booked!==(filter===2))setFilter(0);
     setDraft(null);notify(next.id?"预约信息已更新":"已记入预约清单");play("tap");
@@ -55,7 +56,7 @@ export function Bookings({bookings,people,send,notify,play}:Props){
   function remove(){
     const current=bookings.find(b=>b.id===draft?.id);
     if(current&&send({type:"removeBooking",id:current.id})){
-      notify("已移除「"+current.name+"」",()=>send({type:"book",booking:{...current,id:crypto.randomUUID()}}));
+      notify("已移除「"+current.name+"」",()=>send({type:"book",booking:{...current,id:uniqueId()}}));
     }
     setDraft(null);
   }

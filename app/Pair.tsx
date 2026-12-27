@@ -1,3 +1,4 @@
+import { uniqueId } from "./transport";
 import { useState, type FormEvent } from "react";
 import { ChevronDown, UsersRound, Clock3 } from "lucide-react";
 import { Avatar } from "./art";
@@ -80,7 +81,7 @@ export function BulkForm({people,items,categories,initialOwner,initialCategory,s
   function submit(e:FormEvent){
     e.preventDefault();
     if(!rows.length||error)return;
-    const ready=rows.map(({name,qty,owner,category})=>({id:crypto.randomUUID(),name,qty,owner,category,done:false,note:""}));
+    const ready=rows.map(({name,qty,owner,category})=>({id:uniqueId(),name,qty,owner,category,done:false,note:""}));
     if(!save(ready))setFailed(true);
   }
   return <form className="bulk" onSubmit={submit}>

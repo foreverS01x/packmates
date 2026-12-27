@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { LoaderCircle, Link2, Plus, RefreshCw } from "lucide-react";
-import { invitationKey, tripApi } from "./links";
+import { invitationKey } from "./links";
+import { tripRequest, uniqueId } from "./transport";
 import { tokenPattern } from "./trip";
 import type { EntryState } from "./useTrip";
 
@@ -9,7 +10,7 @@ function goToTrip(key:string){
   location.reload();
 }
 
-export function Entry({state}:{state:Exclude<EntryState,"ready">}){
+export function Entry({state,connectionError}:{state:Exclude<EntryState,"ready">;connectionError:string}){
   const [input,setInput]=useState("");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
@@ -26,7 +27,7 @@ export function Entry({state}:{state:Exclude<EntryState,"ready">}){
     loading:"",welcome:"收到朋友的邀请？粘贴链接或邀请码，加入同一份清单。",
     incomplete:"请粘贴朋友发来的完整链接，或单独粘贴 # 后面的一整串邀请码。",
     notFound:"请让朋友在她的清单里点「邀请好友」，重新复制完整链接。",
-    offline:"正在自动重试。若你在聊天软件中打开，请复制完整链接到浏览器里再试。"
+    offline:"正在自动重试。在微信里可以点右上角「…」，选择「在浏览器打开」。"
   }[state];
   function join(e:FormEvent){
     e.preventDefault();
@@ -39,18 +40,11 @@ export function Entry({state}:{state:Exclude<EntryState,"ready">}){
     if(busy)return;
     if(!title.trim())return setError("请填写行程名称");
     if(!start||!end||end<start)return setError("请检查出发和结束日期");
-    const key=newKey||crypto.randomUUID();
+    const key=newKey||uniqueId();
     setNewKey(key);setBusy(true);setError("");
     try{
-      const response=await fetch(tripApi,{
-        method:"POST",redirect:"error",credentials:"same-origin",
-        headers:{"Content-Type":"application/json","X-Trip-Key":key},
-        body:JSON.stringify({type:"begin",details:{title:title.trim(),start,end}}),
-        signal:AbortSignal.timeout(12000)
-      });
-      if(!response.ok)throw Error();
-      const saved=await response.json() as {revision:number};
-      if(!Number.isInteger(saved.revision)||saved.revision<1)throw Error();
+      const {body:saved}=await tripRequest({key,action:{type:"begin",details:{title:title.trim(),start,end}}});
+      if(!saved||saved.revision<1)throw Error();
       try{localStorage.setItem("packtrip-recent",key)}catch{}
       goToTrip(key);
     }catch{setError("没有收到服务器确认，请检查网络后重试。");setBusy(false)}
@@ -72,6 +66,7 @@ export function Entry({state}:{state:Exclude<EntryState,"ready">}){
               <button className="primary" disabled={busy}>{busy?"保存中…":"创建空白清单"}</button></div>
           </form>:<>
           <p>{hint}</p>
+          {state==="offline"&&connectionError&&<p role="status">{connectionError}</p>}
           {state==="offline"?<button className="primary wide" onClick={()=>location.reload()}><RefreshCw size={17}/>重新连接</button>:
             <form onSubmit={join}>
               <input value={input} autoComplete="off" spellCheck={false} placeholder="粘贴清单链接或邀请码" aria-label="清单链接或邀请码" onChange={e=>{setInput(e.target.value);setError("")}}/>

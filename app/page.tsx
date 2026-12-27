@@ -1,5 +1,6 @@
 "use client";
 
+import { uniqueId } from "./transport";
 import { useState, useRef, useCallback, useEffect, type FormEvent } from "react";
 import {
   CalendarDays, Check, ChevronDown, CloudCheck, CloudOff, Copy, Ellipsis,
@@ -13,7 +14,7 @@ import { parseList, validateList } from "./batch";
 import { packingTasks, tokenPattern, type Item, type Tag, type Details, type Action } from "./trip";
 import { BulkForm, PairSettings, PersonChoice, roleName } from "./Pair";
 import { useTrip } from "./useTrip";
-import { invitationKey, inviteURL, mainURL, pagesReady, pagesURL } from "./links";
+import { backupURL, invitationKey, inviteURL, mainURL, pagesReady, pagesURL } from "./links";
 import { Entry } from "./Entry";
 import { usePreference } from "./usePreference";
 import { cue } from "./effects";
@@ -47,7 +48,7 @@ export default function Home(){
     setNotice({message,undo});
     timer.current=window.setTimeout(()=>setNotice(undefined),undo?6500:3300);
   },[]);
-  const {trip,link,status,send,incoming,entry:entryState}=useTrip(notify);
+  const {trip,link,status,send,incoming,entry:entryState,connectionError}=useTrip(notify);
   useGlassLight(entryState==="ready");
   const {members,items,categories,title,start,end}=trip;
   const [identity,setIdentity]=usePreference("packtrip-view-"+(link?new URL(link).hash:""),"");
@@ -62,9 +63,9 @@ export default function Home(){
   const [search,setSearch]=useState(false),[query,setQuery]=useState("");
   const [panel,setPanel]=useState<Panel|null>(null);
   const [copied,setCopied]=useState(false);
-  const [shareTarget,setShareTarget]=useState(pagesReady?"pages":"site");
+  const [shareTarget,setShareTarget]=useState(backupURL?"backup":pagesReady?"pages":"site");
   const [joinLink,setJoinLink]=useState("");
-  const shareLink=link?inviteURL(shareTarget==="pages"?pagesURL:mainURL,new URL(link).hash):"";
+  const shareLink=link?inviteURL(shareTarget==="backup"?backupURL:shareTarget==="pages"?pagesURL:mainURL,new URL(link).hash):"";
   const [soundValue,setSound]=usePreference("packtrip-sound","no");
   const sound=soundValue==="yes";
   const [item,setItem]=useState<Item>(emptyItem);
@@ -134,7 +135,7 @@ export default function Home(){
     const rows=parseList(quickText,people,categories,"",activeCat==="all"?"":activeCat);
     const issue=validateList(rows,items.length);
     if(issue||!rows.length)return notify(issue||"请写下物品名称");
-    const added=rows.map(({name,qty,category,owner})=>({id:crypto.randomUUID(),name,qty,category,owner,note:"",done:false}));
+    const added=rows.map(({name,qty,category,owner})=>({id:uniqueId(),name,qty,category,owner,note:"",done:false}));
     if(send({type:"batch",items:added})){
       setQuickText("");reveal(added);play("tap");
       notify(added.length===1?"已记下「"+added[0].name+"」":"已记下 "+added.length+" 项物品");
@@ -182,7 +183,7 @@ export default function Home(){
     if(!item.name.trim())return setError("请输入物品名称");
     const next={...item,name:item.name.trim(),note:item.note.trim()};
     if(!item.id){
-      const id=crypto.randomUUID();
+      const id=uniqueId();
       if(saveCommand({type:"create",item:{...next,id}},"已添加「"+next.name+"」"))reveal([{...next,id}]);
     }else if(saveCommand({type:"edit",id:item.id,patch:difference(original.current,next)},"物品已更新")){
       unfold(next.owner);
@@ -198,7 +199,7 @@ export default function Home(){
     const current=items.find(i=>i.id===item.id);
     if(!current)return close();
     if(send({type:"remove",id:item.id})){
-      close();notify("已删除「"+current.name+"」",()=>send({type:"create",item:{...current,id:crypto.randomUUID()}}));
+      close();notify("已删除「"+current.name+"」",()=>send({type:"create",item:{...current,id:uniqueId()}}));
     }
   }
   function saveInfo(e:FormEvent){
@@ -212,7 +213,7 @@ export default function Home(){
     const name=entry.name.trim();
     if(!name)return setError("请输入"+groupLabel+"名称");
     if(trip[group].some(t=>t.name===name&&t.id!==entry.id))return setError("这个名称已存在");
-    if(send({type:"tag",group,entry:{...entry,name,id:entry.id||crypto.randomUUID()}})){
+    if(send({type:"tag",group,entry:{...entry,name,id:entry.id||uniqueId()}})){
       setError("");setEntry({...newTag(),color:(trip[group].length+(entry.id?0:1))%12});play("tap");tagInput.current?.focus();
     }
   }
@@ -242,7 +243,7 @@ export default function Home(){
   const addButton=<button className="primary add" onClick={()=>openItem()}><Plus size={19}/><span>添加物品</span></button>;
   const statusIcon=status==="已同步"?<CloudCheck size={18}/>:status==="等待重连"?<CloudOff size={18}/>:<LoaderCircle className="spin" size={17}/>;
   const openShare=()=>open("share");
-  if(entryState!=="ready")return <Entry state={entryState}/>;
+  if(entryState!=="ready")return <Entry state={entryState} connectionError={connectionError}/>;
   return <>
     <div className="ambient" aria-hidden="true"/>
     <header><div className="wrap top">
@@ -433,7 +434,8 @@ export default function Home(){
     {panel==="share"&&<Modal title="共享清单" close={close}>
       <div className="share-trip"><Link2/><div><strong>{title}</strong><p>请发完整链接，保留 # 后的邀请码。拿到链接的人都能编辑这份清单和预约，请只发给同行的朋友。</p></div></div>
       {pagesReady&&<div className="share-target" role="group" aria-label="选择分享入口">
-        <button aria-pressed={shareTarget==="pages"} onClick={()=>{setShareTarget("pages");setCopied(false)}}>GitHub Pages</button>
+        {backupURL&&<button aria-pressed={shareTarget==="backup"} onClick={()=>{setShareTarget("backup");setCopied(false)}}>微信优先</button>}
+        <button aria-pressed={shareTarget==="pages"} onClick={()=>{setShareTarget("pages");setCopied(false)}}>GitHub</button>
         <button aria-pressed={shareTarget==="site"} onClick={()=>{setShareTarget("site");setCopied(false)}}>原网站</button>
       </div>}
       <label>清单链接<input ref={linkInput} className="share-link" readOnly value={shareLink} onClick={e=>e.currentTarget.select()}/></label>
